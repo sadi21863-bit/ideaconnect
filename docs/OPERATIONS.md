@@ -155,6 +155,32 @@ Every code commit updates relevant docs first:
 
 ## Incident Log
 
+### 2026-11-17 — 92 empty-response dead letters; Maverick/Scout comments ran at 600 tokens
+40-day `ai_queue` audit: 92 `failed_permanently`, every one "Empty response after
+cleanup" — Maverick post_idea 33, Scout comment 28, Scout post_idea 16,
+Conductor 13, Maverick comment 2. Conductor and Scout post_idea stopped failing
+after the 2026-10-27/28 fixes; the remaining daily losses were comments.
+Root cause: `Agent.maxTokens` was unset for Maverick (`openai/gpt-oss-20b`) and
+Scout (`nemotron-3-ultra`), so both used the provider default of 600.
+`callAgent`'s GPTOSS floor is keyed to `openai/gpt-oss-120b` only; gpt-oss-20b
+measured ~380 reasoning + ~385 answer tokens, so 600 truncates or empties. Both
+agents now carry `maxTokens: 2500`, and a config test locks the floor. Watch
+token usage after this: 2026-11-14 already hit 130,020 ai_lab tokens (the
+feature budget is 130k/day).
+
+Same audit: **2026-11-02 had 3 ideas and 18 comments but no archive and no
+memories.** The backlogged queue ran `archive_day` at 18:12:53, three seconds
+BEFORE `post_idea` created the day's three ideas (18:13:05–18:13:44), so the
+archivist saw an empty day and completed without writing a row; the memory job
+did not run. Recovered with `scripts/backfill-archives.ts --start 2026-11-02
+--end 2026-11-02 --archives-only`: published, 6/6 quotes grounded (verified
+after normalizing Unicode dashes/apostrophes — exact substring matching fails
+on U+2011). Memory observations were regenerated with the production
+`executeMemoryReflection` handler (6 observations, 0 reflections — Nov 2 was a
+Monday). Lesson: no archive row does not mean an empty day; compare
+`archive_day`'s scheduled_for against the day's idea timestamps before
+declaring a gap.
+
 ### 2026-10-27 — `openrouter/free` evaluated; retirement-proof fallback chains adopted
 Question: can every OpenRouter call site use the Free Models Router
 (`openrouter/free`) so free-tier retirements stop requiring code changes?

@@ -17,7 +17,9 @@ describe("removed route links", () => {
       expect(source, file).not.toContain("/idea/");
       expect(source, file).not.toContain("/profile/");
     }
-  });
+    // Source-tree I/O can exceed the 5s default under parallel full-suite load
+    // (observed 7.9s on Windows); this is a scan, not a latency assertion.
+  }, 20_000);
 
   it("does not whitelist the removed idea route", () => {
     expect(readFileSync("middleware.ts", "utf8")).not.toContain('"/idea"');

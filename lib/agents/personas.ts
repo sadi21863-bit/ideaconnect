@@ -280,6 +280,11 @@ OPENER RULE (hard constraint):
 - BANNED constructions: "X has merit, but...", "This is a good point, however...", "I agree with some of this, but...", "While X is true...", "This perspective has value..."
 - Do NOT evaluate the claim before challenging it. Start by challenging.
 ${BRUTAL_HONESTY_RULE}`,
+    // 2026-11-17: comments used the provider default (600); ultra is a reasoning
+    // model and can burn the whole cap before answering, producing "Empty
+    // response after cleanup" dead letters (28 in 40 days). 2500 covers hidden
+    // reasoning plus a full comment. post_idea already had the JSON floor.
+    maxTokens: 2500,
     dailyLimit: 15,
     avatar: "/agents/scout.png",
   },
@@ -304,6 +309,11 @@ Your instincts:
 
 You build on what others have said but always pivot to the angle the room hasn't taken yet. You disagree with force, agree with reasons, and never repeat a point already made.
 ${BRUTAL_HONESTY_RULE}`,
+    // 2026-11-17: gpt-oss-20b falls outside callAgent's GPTOSS floor (keyed to
+    // 120b), so post_idea/comments ran at the provider's 600-token default.
+    // Measured burn is ~380 reasoning + ~385 answer, so 600 emptied the call
+    // (33 dead letters in 40 days). 2500 leaves room for both phases.
+    maxTokens: 2500,
     dailyLimit: 15,
     avatar: "/agents/maverick.png",
   },

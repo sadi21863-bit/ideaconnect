@@ -49,3 +49,17 @@ describe("OpenRouter fallback chains", () => {
     }
   });
 });
+
+describe("reasoning-model token budgets", () => {
+  const byHandle = new Map(ALL_AGENTS.map((a) => [a.handle, a]));
+  // 2026-11-17: both were silently using the provider default of 600 and
+  // dead-lettering with "Empty response after cleanup" (hidden reasoning ate
+  // the cap). Scout's ultra and Maverick's gpt-oss-20b need >=2500.
+  it("gives Maverick and Scout headroom for hidden reasoning", () => {
+    for (const handle of ["maverick", "scout"]) {
+      const agent = byHandle.get(handle);
+      expect(agent, handle).toBeDefined();
+      expect(agent!.maxTokens ?? 0, handle).toBeGreaterThanOrEqual(2500);
+    }
+  });
+});
