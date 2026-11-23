@@ -21,7 +21,7 @@
  */
 
 import { db } from "@/db";
-import { aiQueue, aiUsage, aiModerationLog } from "@/db/schema";
+import { aiQueue, aiUsage, aiModerationLog, ideas } from "@/db/schema";
 import { and, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { getAgent } from "./personas";
 import { callAgent } from "./providers/index";
@@ -32,7 +32,7 @@ import type { AIQueue } from "@/db/schema";
 import { QUOTA_CONFIG } from "@/lib/config";
 
 // ── Handler imports ─────────────────────────────────────────────────────────
-import { upsertUsage, shouldFetchResearch, writeResearchComment, MIN_CONTENT_LENGTH } from "./handlers/shared";
+import { upsertUsage, shouldFetchResearch, writeResearchComment, MIN_CONTENT_LENGTH, AI_LAB_ROOM_ID } from "./handlers/shared";
 import { executeArchiveDay, executeQualityReviewArchive } from "./handlers/archive";
 import { executeRollupWeek, executeRollupMonth } from "./handlers/rollup";
 import { executeAILabDebate } from "./handlers/ai-lab-debate";
@@ -204,6 +204,46 @@ export async function resetStuckQueueItems(): Promise<number> {
 
 // ─── Per-item execution ───────────────────────────────────────────────
 
+/**
+ * `archive_day` and `memory_reflect` only see the target day's rows. When the
+ * queue is backlogged, they can run seconds BEFORE that day's `post_idea`
+ * items (2026-11-02 and 2026-11-19 both lost their archive this way), see an
+ * empty day, and complete — with no row and no retry. For the CURRENT UTC day,
+ * defer 30 minutes until at least one published Lab idea exists. A past day
+ * with no ideas is genuinely empty and the handlers' skip is correct there.
+ */
+export async function deferUntilDayHasContent(
+  item: AIQueue,
+  today: string
+): Promise<boolean> {
+  const date = String((item.promptContext as Record<string, unknown>)?.date ?? today);
+  if (date !== today) return false;
+
+  const [existing] = await db
+    .select({ id: ideas.id })
+    .from(ideas)
+    .where(and(
+      eq(ideas.roomId, AI_LAB_ROOM_ID),
+      eq(ideas.status, "published"),
+      sql`DATE(${ideas.createdAt} AT TIME ZONE 'UTC') = ${date}`
+    ))
+    .limit(1);
+  if (existing) return false;
+
+  const retryAt = new Date(Date.now() + 30 * 60 * 1000);
+  await db.update(aiQueue)
+    .set({
+      status: "deferred",
+      scheduledFor: retryAt,
+      errorMessage: `no_content_yet: ${item.actionType} waiting for ${date} ideas`,
+    })
+    .where(eq(aiQueue.id, item.id));
+  console.log(
+    `[executor] ${item.actionType}: no published ideas for ${date} yet — deferred 30m`
+  );
+  return true;
+}
+
 async function executeItem(item: AIQueue): Promise<"completed" | "deferred"> {
   const agent = getAgent(item.agentId);
   if (!agent) throw new Error(`Agent not found: ${item.agentId}`);
@@ -265,6 +305,7 @@ async function executeItem(item: AIQueue): Promise<"completed" | "deferred"> {
   }
 
   if (item.actionType === "archive_day") {
+    if (await deferUntilDayHasContent(item, today)) return "deferred";
     await executeArchiveDay(agent, item, today);
     return "completed";
   }
@@ -300,6 +341,7 @@ async function executeItem(item: AIQueue): Promise<"completed" | "deferred"> {
   }
 
   if (item.actionType === "memory_reflect") {
+    if (await deferUntilDayHasContent(item, today)) return "deferred";
     await executeMemoryReflection(agent, item, today);
     return "completed";
   }
