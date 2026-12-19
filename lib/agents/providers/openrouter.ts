@@ -75,7 +75,11 @@ export async function callOpenRouter(
   const response = await openrouter.chat.completions.create(
     params as unknown as Parameters<typeof openrouter.chat.completions.create>[0],
     {
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 45_000),
+      // 2026-12-18: 45s was too tight for nemotron-3.5-super-vl on Scout's JSON
+      // idea prompt (~42s at 4000 tokens; 90s gives headroom). A true hang is
+      // still caught and now triggers the Groq fallback (isTransientError
+      // recognizes AbortError).
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 90_000),
       // @ts-ignore — extra headers allowed per-request
       headers: extraHeaders,
     }

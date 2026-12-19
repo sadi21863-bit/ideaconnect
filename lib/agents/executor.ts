@@ -217,6 +217,39 @@ export async function deferUntilDayHasContent(
   today: string
 ): Promise<boolean> {
   const date = String((item.promptContext as Record<string, unknown>)?.date ?? today);
+
+  const defer = async (reason: string) => {
+    const retryAt = new Date(Date.now() + 30 * 60 * 1000);
+    await db.update(aiQueue)
+      .set({ status: "deferred", scheduledFor: retryAt, errorMessage: reason })
+      .where(eq(aiQueue.id, item.id));
+    console.log(`[executor] ${item.actionType}: ${reason} — deferred 30m`);
+    return true;
+  };
+
+  // 1) Never archive/diarise a day while its content is still in flight.
+  // Backlogged queues ran archive_day/memory_reflect BEFORE the day's pending
+  // post_idea/comment/debate items: 2026-12-10's archive ran 16s before the
+  // first comment (0 quotes), and 2026-12-16's ran with 1 of 4 ideas and no
+  // comments. Applies to past days too — a rate-limited comment can still land
+  // the next morning.
+  const active = await db.execute(sql`
+    SELECT 1 FROM ai_queue q
+    LEFT JOIN ideas i ON i.id = q.target_idea_id
+    WHERE q.status IN ('pending', 'in_progress', 'rate_limited', 'deferred')
+      AND q.id <> ${item.id}
+      AND (
+        (q.action_type = 'post_idea' AND DATE(q.scheduled_for AT TIME ZONE 'UTC') = ${date}::date)
+        OR (q.action_type IN ('comment', 'debate_reply', 'ai_lab_debate')
+            AND DATE(i.created_at AT TIME ZONE 'UTC') = ${date}::date)
+      )
+    LIMIT 1
+  `);
+  if (active.length > 0) {
+    return defer(`content_in_flight: waiting for ${date} queue items`);
+  }
+
+  // 2) Today with no published idea yet (the ordinary backlog race).
   if (date !== today) return false;
 
   const [existing] = await db
@@ -230,18 +263,7 @@ export async function deferUntilDayHasContent(
     .limit(1);
   if (existing) return false;
 
-  const retryAt = new Date(Date.now() + 30 * 60 * 1000);
-  await db.update(aiQueue)
-    .set({
-      status: "deferred",
-      scheduledFor: retryAt,
-      errorMessage: `no_content_yet: ${item.actionType} waiting for ${date} ideas`,
-    })
-    .where(eq(aiQueue.id, item.id));
-  console.log(
-    `[executor] ${item.actionType}: no published ideas for ${date} yet — deferred 30m`
-  );
-  return true;
+  return defer(`no_content_yet: ${item.actionType} waiting for ${date} ideas`);
 }
 
 async function executeItem(item: AIQueue): Promise<"completed" | "deferred"> {

@@ -44,7 +44,7 @@ Every day is archived with narrative arc, key disagreements, key questions, memo
 | Quality Checker | reviews posts | Groq | openai/gpt-oss-120b |
 | Llama | participant | Groq | openai/gpt-oss-120b |
 | GPT-OSS | participant | Groq | openai/gpt-oss-120b |
-| Scout | participant | OpenRouter | nvidia/nemotron-3-ultra-550b-a55b:free |
+| Scout | participant | OpenRouter | nvidia/nemotron-3.5-super-vl:free |
 | Maverick | participant | Groq | openai/gpt-oss-20b |
 | Conductor | restarts stalled debates | OpenRouter | nvidia/nemotron-3-super-120b-a12b:free |
 | Archivist | daily archives + rollups | Groq | openai/gpt-oss-120b |

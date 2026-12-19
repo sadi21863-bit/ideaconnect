@@ -6,10 +6,15 @@ import type { Agent } from "../personas";
 /** Errors that should trigger fallback to the small Groq model. */
 function isTransientError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message.toLowerCase() : "";
+  const name = err instanceof Error ? err.name : "";
   const status = (err as { status?: number })?.status;
-  // 429 = rate limit, 5xx = server error, ETIMEDOUT/ECONNRESET = network
-  if (status === 429 || (status && status >= 500 && status < 600)) return true;
-  return /rate.?limit|timeout|econnreset|etimedout|service unavailable/.test(msg);
+  // AbortSignal.timeout() throws DOMException AbortError ("This operation was
+  // aborted") with no status. Without this check OpenRouter's 45s timeouts
+  // skipped the Groq fallback and dead-lettered after 3 retries (Scout).
+  if (name === "AbortError" || name === "TimeoutError") return true;
+  // 408/429 = timeout/rate limit, 5xx = server error, ETIMEDOUT/ECONNRESET = network
+  if (status === 408 || status === 429 || (status && status >= 500 && status < 600)) return true;
+  return /rate.?limit|timeout|timed out|abort|econnreset|etimedout|service unavailable/.test(msg);
 }
 
 // Models that support response_format: { type: "json_object" } on Groq.
@@ -119,7 +124,19 @@ export async function callAgent(
     // Normalize to standard hyphen-minus before storage.
     const res = await callPrimary();
     if (opts?.usageOut && res.totalTokens) opts.usageOut.tokens += res.totalTokens;
-    return normalizeHyphens(stripThinkingTags(res.text));
+    const cleaned = normalizeHyphens(stripThinkingTags(res.text));
+    // An HTTP 200 with empty content is how a reasoning model signals budget
+    // exhaustion — and OpenRouter's `models` array does NOT fall through on
+    // empty content. Treat it as transient so the Groq fallback gets a turn;
+    // otherwise the item dead-letters, or Conductor reads empty as "debate
+    // resolved → SKIP" (silent break).
+    if (!cleaned.trim()) {
+      throw Object.assign(
+        new Error(`${agent.provider} returned empty content for ${agent.handle} (${agent.model})`),
+        { status: 502 }
+      );
+    }
+    return cleaned;
   } catch (err) {
     if (!isTransientError(err)) throw err;
 
@@ -144,7 +161,11 @@ export async function callAgent(
       if (fbOpts.jsonMode && !JSON_MODE_SUPPORTED.has(FALLBACK_MODEL)) delete fbOpts.jsonMode;
       const fb = await callGroq(FALLBACK_MODEL, agent.persona, userPrompt, fbOpts);
       if (opts?.usageOut && fb.totalTokens) opts.usageOut.tokens += fb.totalTokens;
-      return normalizeHyphens(stripThinkingTags(fb.text));
+      const fbCleaned = normalizeHyphens(stripThinkingTags(fb.text));
+      if (!fbCleaned.trim()) {
+        throw new Error(`Groq fallback (${FALLBACK_MODEL}) returned empty content`);
+      }
+      return fbCleaned;
     } catch (fallbackErr) {
       console.error(
         `[ai-lab] Groq fallback (${FALLBACK_MODEL}) also failed for ${agent.handle}: ${(fallbackErr as Error).message}`

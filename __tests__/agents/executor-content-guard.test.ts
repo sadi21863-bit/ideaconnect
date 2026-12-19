@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockSelect = vi.hoisted(() => vi.fn());
 const mockUpdate = vi.hoisted(() => vi.fn());
+const mockExecute = vi.hoisted(() => vi.fn());
 
-vi.mock("@/db", () => ({ db: { select: mockSelect, update: mockUpdate } }));
+vi.mock("@/db", () => ({ db: { select: mockSelect, update: mockUpdate, execute: mockExecute } }));
 
 import { deferUntilDayHasContent } from "@/lib/agents/executor";
 import type { AIQueue } from "@/db/schema";
@@ -23,7 +24,21 @@ function ideasResult(rows: Array<{ id: string }>) {
 describe("deferUntilDayHasContent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockExecute.mockResolvedValue([]);
     mockUpdate.mockReturnValue({ set: () => ({ where: vi.fn().mockResolvedValue(undefined) }) });
+  });
+
+  it("defers even a past day while its content items are still in flight", async () => {
+    mockExecute.mockResolvedValue([{ active: 1 }]);
+    expect(await deferUntilDayHasContent(item("archive_day", "2026-12-10"), TODAY)).toBe(true);
+    expect(mockUpdate).toHaveBeenCalledOnce();
+    expect(mockSelect).not.toHaveBeenCalled();
+  });
+
+  it("defers memory_reflect while comments for the day are pending", async () => {
+    mockExecute.mockResolvedValue([{ active: 1 }]);
+    expect(await deferUntilDayHasContent(item("memory_reflect", "2026-12-16"), TODAY)).toBe(true);
+    expect(mockUpdate).toHaveBeenCalledOnce();
   });
 
   it("defers today's archive_day when the day has no published ideas yet", async () => {

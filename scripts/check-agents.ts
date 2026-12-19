@@ -74,8 +74,14 @@ async function probe(
   }
 }
 
-/** Probe the same `models` chain production uses, so a retired primary is
- *  reported as DEGRADED (still serving) instead of failing the workflow. */
+/** Probe the primary ALONE, then the fallback chain only if it failed.
+ *
+ *  At max_tokens 10 every reasoning model returns HTTP 200 with EMPTY content.
+ *  When the request carries the production `models` array, OpenRouter can then
+ *  fall through to openrouter/free (a random model), so the old chain-only
+ *  probe falsely reported "primary unavailable" for healthy primaries. A
+ *  primary success (even empty at 10 tokens) proves the slug is reachable; only
+ *  an actual error triggers the chain probe to distinguish DEGRADED from FAIL. */
 async function probeOpenRouter(
   client: OpenAI,
   agent: Agent,
@@ -88,33 +94,50 @@ async function probeOpenRouter(
   degraded?: string;
 }> {
   const start = Date.now();
-  const chain = [agent.model, ...(agent.fallbackModels ?? [])].filter(Boolean);
+  const base = {
+    messages: [
+      { role: "system" as const, content: PROBE_SYSTEM },
+      { role: "user"   as const, content: PROBE_USER },
+    ],
+    max_tokens: 10,
+    temperature: 0,
+  };
+
   try {
-    const params: Record<string, unknown> = {
-      messages: [
-        { role: "system", content: PROBE_SYSTEM },
-        { role: "user",   content: PROBE_USER },
-      ],
-      max_tokens: 10,
-      temperature: 0,
-    };
-    if (chain.length > 1) params.models = chain;
-    else params.model = agent.model;
-
-    const res = (await client.chat.completions.create(
-      params as unknown as Parameters<typeof client.chat.completions.create>[0],
+    await client.chat.completions.create(
+      { ...base, model: agent.model } as Parameters<typeof client.chat.completions.create>[0],
       { signal: AbortSignal.timeout(timeoutMs) }
-    )) as unknown as { model?: string };
+    );
+    return { ok: true, latencyMs: Date.now() - start, servedBy: agent.model };
+  } catch (primaryErr: unknown) {
+    const primaryMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
 
-    const servedBy = res.model;
-    const degraded =
-      servedBy && servedBy !== agent.model
-        ? `primary ${agent.model} unavailable — served by ${servedBy}`
-        : undefined;
-    return { ok: true, latencyMs: Date.now() - start, servedBy, degraded };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, latencyMs: Date.now() - start, error: msg };
+    const chain = [agent.model, ...(agent.fallbackModels ?? [])].filter(Boolean);
+    if (chain.length <= 1) {
+      return { ok: false, latencyMs: Date.now() - start, error: primaryMsg };
+    }
+    try {
+      const res = (await client.chat.completions.create(
+        { ...base, models: chain } as unknown as Parameters<typeof client.chat.completions.create>[0],
+        { signal: AbortSignal.timeout(timeoutMs) }
+      )) as unknown as { model?: string };
+      const servedBy = res.model && res.model !== agent.model ? res.model : undefined;
+      return {
+        ok: true,
+        latencyMs: Date.now() - start,
+        servedBy,
+        degraded: servedBy
+          ? `primary ${agent.model} unavailable (${primaryMsg.slice(0, 60)}) — served by ${servedBy}`
+          : undefined,
+      };
+    } catch (chainErr: unknown) {
+      const chainMsg = chainErr instanceof Error ? chainErr.message : String(chainErr);
+      return {
+        ok: false,
+        latencyMs: Date.now() - start,
+        error: `primary: ${primaryMsg}; chain: ${chainMsg}`,
+      };
+    }
   }
 }
 

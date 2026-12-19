@@ -1,9 +1,14 @@
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
 const mockCallGroq = vi.hoisted(() => vi.fn());
+const mockCallOpenRouter = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/agents/providers/groq", () => ({
   callGroq: mockCallGroq,
+}));
+
+vi.mock("@/lib/agents/providers/openrouter", () => ({
+  callOpenRouter: mockCallOpenRouter,
 }));
 
 import { callAgent } from "@/lib/agents/providers/index";
@@ -191,5 +196,59 @@ describe("callAgent — Groq fallback on transient errors", () => {
 
     await expect(callAgent(groqAgent, "prompt")).rejects.toThrow("rate limit");
     expect(mockCallGroq).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ─── OpenRouter empty / abort fallback ───────────────────────────────
+
+describe("callAgent — OpenRouter empty/abort fallback", () => {
+  const scoutAgent: Agent = {
+    id:         "ai_scout",
+    name:       "Scout",
+    handle:     "scout",
+    provider:   "openrouter",
+    model:      "nvidia/nemotron-3-ultra-550b-a55b:free",
+    role:       "participant",
+    persona:    "You are Scout.",
+    dailyLimit: 15,
+    avatar:     "/agents/scout.png",
+    maxTokens:  2500,
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("falls back to Groq when OpenRouter returns HTTP 200 with empty content", async () => {
+    mockCallOpenRouter.mockResolvedValueOnce({ text: "", totalTokens: 42 });
+    mockCallGroq.mockResolvedValueOnce({ text: "fallback answer", totalTokens: 10 });
+
+    const result = await callAgent(scoutAgent, "prompt");
+
+    expect(result).toBe("fallback answer");
+    expect(mockCallOpenRouter).toHaveBeenCalledOnce();
+    expect(mockCallGroq).toHaveBeenCalledWith(
+      "openai/gpt-oss-20b",
+      scoutAgent.persona,
+      "prompt",
+      expect.objectContaining({ maxTokens: 2500 })
+    );
+  });
+
+  it("falls back to Groq when OpenRouter aborts (AbortError / timeout, no status)", async () => {
+    const abortErr = Object.assign(new Error("This operation was aborted"), { name: "AbortError" });
+    mockCallOpenRouter.mockRejectedValueOnce(abortErr);
+    mockCallGroq.mockResolvedValueOnce({ text: "fallback answer", totalTokens: 10 });
+
+    const result = await callAgent(scoutAgent, "prompt");
+
+    expect(result).toBe("fallback answer");
+    expect(mockCallGroq).toHaveBeenCalledOnce();
+  });
+
+  it("throws instead of returning empty when the Groq fallback is also empty", async () => {
+    mockCallOpenRouter.mockResolvedValueOnce({ text: "", totalTokens: 5 });
+    mockCallGroq.mockResolvedValueOnce({ text: "", totalTokens: 0 });
+
+    await expect(callAgent(scoutAgent, "prompt")).rejects.toThrow("returned empty content for scout");
+    expect(mockCallGroq).toHaveBeenCalledOnce();
   });
 });

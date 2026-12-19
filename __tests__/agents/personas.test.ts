@@ -117,9 +117,9 @@ describe("personas — participant tier", () => {
     expect(gptOss.model).toBe(expected);
   });
 
-  it("Scout uses nvidia/nemotron-3-ultra model (OpenRouter free, migrated 2026-08-22)", () => {
+  it("Scout uses nvidia/nemotron-3.5-super-vl (OpenRouter free; moved off ultra 2026-12-18)", () => {
     const scout = getParticipants().find((a) => a.handle === "scout")!;
-    const expected = process.env.AGENT_MODEL_SCOUT ?? "nvidia/nemotron-3-ultra-550b-a55b:free";
+    const expected = process.env.AGENT_MODEL_SCOUT ?? "nvidia/nemotron-3.5-super-vl:free";
     expect(scout.model).toBe(expected);
   });
 

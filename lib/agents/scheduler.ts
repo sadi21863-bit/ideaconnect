@@ -10,7 +10,7 @@
 
 import { db } from "@/db";
 import { aiQueue, aiThemes, ideas, ideaComments, searchCache } from "@/db/schema";
-import { and, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ALL_AGENTS, getAdmins, getConductor, getParticipants } from "./personas";
 import { getThemeQuery } from "./research";
@@ -717,14 +717,18 @@ export async function queueMemoryReflection(dateStr?: string): Promise<void> {
 
   const date = dateStr ?? new Date().toISOString().slice(0, 10);
 
-  const startOfDay = new Date(new Date().setUTCHours(0, 0, 0, 0));
+  // Idempotency is per TARGET DATE and only while an item is in flight. The
+  // old check ("any memory_reflect created today") blocked backfilling
+  // yesterday's missed reflection from the same day's run. Completed items
+  // with zero rows (race / LLM failures) may be re-queued.
   const [existing] = await db
     .select({ id: aiQueue.id })
     .from(aiQueue)
     .where(
       and(
         eq(aiQueue.actionType, "memory_reflect"),
-        gte(aiQueue.createdAt, startOfDay)
+        sql`${aiQueue.promptContext}->>'date' = ${date}`,
+        inArray(aiQueue.status, ["pending", "in_progress", "rate_limited", "deferred"])
       )
     )
     .limit(1);

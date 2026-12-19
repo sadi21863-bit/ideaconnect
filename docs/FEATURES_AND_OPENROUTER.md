@@ -66,12 +66,13 @@ gated harnesses).
 |---|---|---|
 | `thinkingmachines/inkling:free`, `inkling-small:free` | 1,048,576 | Gated — 403 "only available on agentic harnesses" |
 | `google/lyria-3-pro-preview`, `lyria-3-clip-preview` | 1,048,576 | Audio generation, not text |
-| `nvidia/nemotron-3.5-lightning:free` | 1,000,000 | **Research (in use)** |
-| `nvidia/nemotron-3-ultra-550b-a55b:free` | 1,000,000 | **Scout (in use)** |
+| `nvidia/nemotron-3.5-lightning:free` | 1,000,000 | **Research + fallback (in use)** |
+| `nvidia/nemotron-3.5-super-vl:free` | 1,000,000 | **Conductor + Scout (in use, 2026-12-18)**; JSON mode verified |
+| `nvidia/nemotron-3-ultra-550b-a55b:free` | 1,000,000 | **Hangs** (>90s timeout at 10 and 2000 tokens, 2026-12-18); was Scout |
 | `dots-studio/dots-3-note-preview:free` | 512,000 | Untested |
 | `poolside/laguna-s-2.1:free`, `laguna-xs-2.1:free` | 262,144 | Coding-oriented; untested |
 | `google/gemma-4-26b-a4b-it:free`, `gemma-4-31b-it:free` | 262,144 | 429 from upstream in probe (provider-transient) |
-| `nvidia/nemotron-3-super-120b-a12b:free` | 262,144 | **Conductor (in use)** |
+| `nvidia/nemotron-3-super-120b-a12b:free` | 262,144 | Retired 2026-10-27 (404 while listed); Conductor moved to super-vl |
 | `cohere/north-mini-code:free` | 256,000 | Untested |
 | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | 256,000 | Leaks reasoning into `content` — avoid as writer |
 | `openrouter/free` | 200,000 | Auto-router across free models; fallback candidate |

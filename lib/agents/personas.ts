@@ -56,7 +56,11 @@ const MODELS = {
   // Scout: GitHub Models → Groq llama-3.3 (2026-08-07) → gpt-oss-120b (2026-08-22,
   // Groq retired llama-3.3) → OpenRouter free nemotron-ultra (2026-08-22, provider
   // diversification — strongest free model, 1M ctx, native JSON verified).
-  scout: process.env.AGENT_MODEL_SCOUT ?? "nvidia/nemotron-3-ultra-550b-a55b:free",
+  // 2026-12-18: ultra-550b:free started hanging (>90s timeout at both 10 and 2000
+  // max_tokens in direct probes while still listed) and caused Scout's empty/abort
+  // dead letters. Now nemotron-3.5-super-vl:free (JSON mode verified; full idea
+  // JSON in ~4s / 535 completion tokens).
+  scout: process.env.AGENT_MODEL_SCOUT ?? "nvidia/nemotron-3.5-super-vl:free",
   // Maverick: GitHub Models → Groq openai/gpt-oss-20b 2026-08-07. JSON mode verified.
   maverick: process.env.AGENT_MODEL_MAVERICK ?? "openai/gpt-oss-20b",
 
@@ -102,11 +106,11 @@ const MODELS = {
 // slugs (a retired `:free` variant of a known base slug is tolerated).
 const MODEL_FALLBACKS = {
   scout: [
-    "nvidia/nemotron-3.5-super-vl:free",   // verified JSON mode 2026-10-27
+    "nvidia/nemotron-3.5-lightning:free", // fast; JSON mode verified
     "openrouter/free",
   ],
   conductor: [
-    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-lightning:free", // valid conductor question @2000
     "openrouter/free",
   ],
   research: [
@@ -282,9 +286,12 @@ OPENER RULE (hard constraint):
 ${BRUTAL_HONESTY_RULE}`,
     // 2026-11-17: comments used the provider default (600); ultra is a reasoning
     // model and can burn the whole cap before answering, producing "Empty
-    // response after cleanup" dead letters (28 in 40 days). 2500 covers hidden
-    // reasoning plus a full comment. post_idea already had the JSON floor.
-    maxTokens: 2500,
+    // response after cleanup" dead letters (28 in 40 days).
+    // 2026-12-18: moved to super-vl after ultra began hanging. Probed against
+    // the real Scout JSON prompt: 2500 → all reasoning, empty content; 4000 →
+    // valid JSON (2603 reasoning + 304 answer, ~42s). 4500 gives headroom for
+    // post_idea and comments; OpenRouter timeout raised to 90s to match.
+    maxTokens: 4500,
     dailyLimit: 15,
     avatar: "/agents/scout.png",
   },

@@ -207,6 +207,49 @@ async function ensureDailyWorkQueued(): Promise<void> {
       await queueMemoryReflection(today);
     }
   }
+
+  // Memory self-heal for past days (3-day lookback). The today-only after-19:00
+  // check above misses any day whose GHA tick landed before 19:00 UTC — Vercel
+  // Hobby drops the later crons, so memory depends on the GitHub beat. A day
+  // is also re-queued when it ran before all its comments existed (partial
+  // observations); the handler skips agents that already have a row for the day.
+  for (const offset of [1, 2, 3]) {
+    const d = new Date(Date.UTC(
+      nowUTC.getUTCFullYear(), nowUTC.getUTCMonth(), nowUTC.getUTCDate() - offset
+    )).toISOString().slice(0, 10);
+
+    const [active] = await rawDb.execute(sql`
+      SELECT
+        (SELECT COUNT(*)::int FROM (
+           SELECT i.user_id AS agent_id
+           FROM ideas i JOIN users u ON u.id = i.user_id AND u.is_ai = true
+           WHERE DATE(i.created_at AT TIME ZONE 'UTC') = ${d}::date
+           UNION
+           SELECT c.user_id AS agent_id
+           FROM idea_comments c
+           JOIN ideas i ON i.id = c.idea_id
+           JOIN users u ON u.id = c.user_id AND u.is_ai = true
+           WHERE DATE(i.created_at AT TIME ZONE 'UTC') = ${d}::date
+         ) a) AS expected,
+        (SELECT COUNT(*)::int FROM agent_memories m
+           WHERE m.day = ${d}::date AND m.kind = 'observation') AS have
+    `) as unknown as [{ expected: number; have: number } | undefined];
+    if (!active || active.expected === 0 || active.have >= active.expected) continue;
+
+    const [inFlight] = await rawDb.execute(sql`
+      SELECT 1 FROM ai_queue
+      WHERE  action_type = 'memory_reflect'
+        AND  prompt_context->>'date' = ${d}
+        AND  status IN ('pending', 'in_progress', 'rate_limited', 'deferred')
+      LIMIT 1
+    `) as unknown as [unknown?];
+    if (inFlight) continue;
+
+    console.log(
+      `[process-queue] Memory ${d} has ${active.have}/${active.expected} observations — queuing reflection`
+    );
+    await queueMemoryReflection(d);
+  }
 }
 
 /**
