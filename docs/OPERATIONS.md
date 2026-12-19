@@ -209,10 +209,22 @@ unavailable" for healthy primaries.
 
 Backfill: the 13 short memory days Nov 23–Dec 14 were completed directly (51
 observations, plus the missing Sunday reflections for Nov 29 and Dec 6); Dec
-15/16 heal through the deployed 3-day self-heal. Regenerated archives Dec 10
-(2 quotes) and Dec 16 (8 quotes) after their comments existed; the single
-non-substring quote in each is an exact quote minus markdown formatting (100%
-token overlap after stripping `**`).
+15/16 heal through the deployed 3-day self-heal (and were also backfilled
+manually: 6/6 each). Regenerated archives Dec 10 (2 quotes) and Dec 16 (8
+quotes) after their comments existed; the single non-substring quote in each is
+an exact quote minus markdown formatting (100% token overlap after stripping
+`**`).
+
+**Groq RPD cap (new observation).** `openai/gpt-oss-120b` is also limited to
+**100 requests/day** on the current tier (429 "requests per day (RPD): Limit
+100, Used 100", retry-after ~15m). The 2026-12-19 03:08 UTC dispatched run hit
+this after the memory backfill's ~60+ Groq calls plus production usage: the
+probe failed 2/9 (gpt-oss, archivist) and the workflow health gate went red,
+while the queue itself processed normally — quality-checker fell back to
+gpt-oss-20b, 4 processed / 0 failed. `check-agents` uses direct calls with no
+fallback, so it reports 429 as FAIL and the gate stays red until the window
+resets (~03:23 UTC here). Budget backfills accordingly (or split across days);
+the queue's 20b fallback keeps production serving.
 
 ### 2026-11-23 — Archive/memory race recurred on Nov 19; content guard added
 Five-day status audit after the token-budget fix: workflow runs were green
